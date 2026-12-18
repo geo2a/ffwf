@@ -92,8 +92,9 @@ class WindowManager: ObservableObject {
 
             // Get running applications, filtering out background processes
             let runningApps = NSWorkspace.shared.runningApplications.filter { app in
-                // Skip background processes and daemons that never have user windows
-                app.activationPolicy == .regular || app.activationPolicy == .accessory
+                // Search panels on each display should not appear in their own results.
+                app.processIdentifier != ProcessInfo.processInfo.processIdentifier &&
+                    (app.activationPolicy == .regular || app.activationPolicy == .accessory)
             }
 
             let includeTerminal = SearchSettings.shared.includeTerminalTabs

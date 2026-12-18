@@ -14,6 +14,7 @@ let package = Package(
             name: "FFWF",
             path: "Sources",
             exclude: ["FFWF/Info.plist"]
-        )
+        ),
+        .testTarget(name: "FFWFTests", dependencies: ["FFWF"])
     ]
 )

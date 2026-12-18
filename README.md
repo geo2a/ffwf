@@ -21,6 +21,7 @@ A blazing-fast macOS menu bar app for switching windows with fuzzy search. Built
 - **Smart Prioritization** - Exact and prefix matches ranked higher
 - **Event-Driven Updates** - Window list updates automatically when apps launch/quit
 - **Keyboard Navigation** - Arrow keys + Enter for quick switching
+- **All Displays** - A synchronized search panel centered on every connected display
 - **Visual Feedback** - App icons and highlighted selection
 - **Accessibility Support** - Full VoiceOver support with screen reader announcements
 - **App-Specific Targets** - Terminal tabs, Chrome tabs, Slack workspaces/channels/DMs, and Messages chats
@@ -107,6 +108,17 @@ Grant these permissions when prompted, then restart the app.
 5. **Switch** - Press Enter to activate the selected window
 6. **Bring All Matching to Front** - Press **⌥ + Enter** (Option+Enter) or **⌘ + Enter** (Command+Enter), or click the **Bring All to Front** button to bring all matching windows and targets to the foreground at once
 7. **Cancel** - Press Escape to hide without switching
+
+### Multiple Displays
+
+Opening FFWF shows a search panel on every connected display. Search text, the
+highlighted result, and window list stay in sync.
+Typing starts on the display containing the pointer; click the search field on
+another display to move keyboard focus there. Selecting a result, pressing Escape,
+or clicking outside FFWF dismisses every panel together.
+
+Connecting, disconnecting, or rearranging displays updates the panels without
+clearing the current search.
 
 ### Settings & Customization
 

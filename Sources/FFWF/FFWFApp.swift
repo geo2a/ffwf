@@ -20,12 +20,15 @@ class KeyableWindow: NSWindow {
     override var canBecomeMain: Bool { true }
 }
 
-class AppDelegate: NSObject, NSApplicationDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var statusItem: NSStatusItem?
-    var searchWindow: NSWindow?
+    var searchWindows: [CGDirectDisplayID: NSWindow] = [:]
+    let searchSession = SearchSession()
+    private(set) var isSearchVisible = false
     var settingsWindow: NSWindow?
     var aboutWindow: NSWindow?
     var eventMonitor: Any?
+    var localEventMonitor: Any?
     var hotkeyRef: EventHotKeyRef?
     var hotkeyEventHandler: EventHandlerRef?
     var menu: NSMenu?
@@ -59,8 +62,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menu?.addItem(NSMenuItem.separator())
         menu?.addItem(NSMenuItem(title: "Quit FFWF", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
-        // Create search window
-        createSearchWindow()
+        // Keep one search panel per connected display.
+        synchronizeSearchWindows(for: SearchDisplay.connected)
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(screenParametersDidChange),
+            name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
+        )
 
         // Register global hotkey (Cmd+Shift+Space)
         registerGlobalHotkey()
@@ -144,60 +153,121 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         togglePopover()
     }
 
-    func createSearchWindow() {
-        let contentView = ContentView(hideWindow: hideSearchWindow)
-        let hostingController = NSHostingController(rootView: contentView)
+    func synchronizeSearchWindows(for displays: [SearchDisplay]) {
+        let connectedIDs = Set(displays.map(\.id))
+        for id in Array(searchWindows.keys) where !connectedIDs.contains(id) {
+            if let window = searchWindows.removeValue(forKey: id) {
+                window.delegate = nil
+                window.close()
+            }
+        }
 
-        let window = KeyableWindow(contentViewController: hostingController)
-        window.styleMask = [.borderless]
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.level = .floating
-        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
-        window.setContentSize(NSSize(width: 600, height: 400))
-        window.isMovableByWindowBackground = false
+        for display in displays {
+            let window: NSWindow
+            if let existing = searchWindows[display.id] {
+                window = existing
+            } else {
+                let contentView = ContentView(
+                    hideWindow: hideSearchWindows,
+                    session: searchSession,
+                    displayID: display.id
+                )
+                window = KeyableWindow(contentViewController: NSHostingController(rootView: contentView))
+                window.styleMask = [.borderless]
+                window.isOpaque = false
+                window.backgroundColor = .clear
+                window.level = .floating
+                window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
+                window.setContentSize(NSSize(width: 600, height: 400))
+                window.isMovableByWindowBackground = false
+                window.isReleasedWhenClosed = false
+                window.delegate = self
+                searchWindows[display.id] = window
+            }
 
-        searchWindow = window
+            window.setFrameOrigin(NSPoint(
+                x: display.visibleFrame.midX - window.frame.width / 2,
+                y: display.visibleFrame.midY - window.frame.height / 2
+            ))
+            if isSearchVisible {
+                window.orderFront(nil)
+            }
+        }
+    }
+
+    @objc func screenParametersDidChange() {
+        let focusedID = searchSession.focusedDisplayID
+        synchronizeSearchWindows(for: SearchDisplay.connected)
+        guard isSearchVisible else { return }
+        guard !searchWindows.isEmpty else {
+            hideSearchWindows()
+            return
+        }
+        if focusedID.flatMap({ searchWindows[$0] }) == nil {
+            focusSearchWindow(on: SearchDisplay.preferredID)
+        }
     }
 
     func togglePopover() {
-        if let window = searchWindow {
-            if window.isVisible {
-                hideSearchWindow()
-            } else {
-                showSearchWindow()
-            }
+        if isSearchVisible {
+            hideSearchWindows()
+        } else {
+            showSearchWindows()
         }
     }
 
-    func showSearchWindow() {
-        if let window = searchWindow {
-            // Center window on the screen with the mouse
-            if let screen = NSScreen.main {
-                let screenFrame = screen.visibleFrame
-                let windowSize = window.frame.size
-                let x = screenFrame.midX - (windowSize.width / 2)
-                let y = screenFrame.midY - (windowSize.height / 2)
-                window.setFrameOrigin(NSPoint(x: x, y: y))
-            }
+    func showSearchWindows() {
+        guard !isSearchVisible else { return }
+        let preferredID = SearchDisplay.preferredID
+        synchronizeSearchWindows(for: SearchDisplay.connected)
+        guard !searchWindows.isEmpty else { return }
 
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-
-            // Start monitoring for clicks outside the window
-            startEventMonitor()
+        searchSession.begin()
+        isSearchVisible = true
+        for window in searchWindows.values {
+            window.orderFront(nil)
         }
+        NSApp.activate(ignoringOtherApps: true)
+        focusSearchWindow(on: preferredID)
+        startEventMonitor()
     }
 
-    func hideSearchWindow() {
-        searchWindow?.orderOut(nil)
+    private func focusSearchWindow(on preferredID: CGDirectDisplayID?) {
+        guard let id = preferredID.flatMap({ searchWindows[$0] == nil ? nil : $0 })
+                ?? searchWindows.keys.sorted().first,
+              let window = searchWindows[id] else { return }
+        window.makeKeyAndOrderFront(nil)
+        searchSession.focusedDisplayID = id
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              let id = searchWindows.first(where: { $0.value === window })?.key else { return }
+        searchSession.focusedDisplayID = id
+    }
+
+    func hideSearchWindows() {
+        isSearchVisible = false
+        for window in searchWindows.values {
+            window.orderOut(nil)
+        }
+        searchSession.end()
         stopEventMonitor()
     }
 
     func startEventMonitor() {
-        // Monitor for clicks outside the window
-        eventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            self?.hideSearchWindow()
+        stopEventMonitor()
+        eventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            self?.hideSearchWindows()
+        }
+        localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self, let window = event.window else { return event }
+            // Clicking another search panel transfers focus without dismissing the session.
+            if !self.searchWindows.values.contains(where: { $0 === window }),
+               window !== self.statusItem?.button?.window {
+                self.hideSearchWindows()
+            }
+            return event
         }
     }
 
@@ -205,6 +275,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if let monitor = eventMonitor {
             NSEvent.removeMonitor(monitor)
             eventMonitor = nil
+        }
+        if let monitor = localEventMonitor {
+            NSEvent.removeMonitor(monitor)
+            localEventMonitor = nil
         }
     }
 
@@ -299,6 +373,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         aboutWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
