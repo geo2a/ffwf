@@ -148,6 +148,18 @@ title changes through macOS Accessibility events. Tracking starts when FFWF
 runs. Windows with no recorded use follow tracked windows in a stable order.
 Slack and Messages targets also record use when selected through FFWF.
 
+### Windows on other desktops
+
+Search for an app or a desktop name such as `Desktop 2`. Press Return to switch
+to the selected window on its own Space. If macOS hides its title, FFWF uses
+the last title it saw for that window or shows the app, desktop and window
+number. A remembered title can change while the window is on another desktop.
+
+FFWF supplements Accessibility with undocumented macOS window management
+functions. If they are unavailable, regular Accessibility discovery continues.
+The extra results cover normal windows of regular apps. Small helper surfaces
+and floating panels are filtered out. Tab integrations still depend on Accessibility.
+
 ### Supported Targets
 
 - **Standard windows**: Regular macOS app windows discovered through Accessibility APIs
@@ -166,6 +178,7 @@ FFWF/
 │   ├── FFWFApp.swift          # Main app, menu bar, hotkey registration
 │   ├── ContentView.swift      # Popover UI, search, keyboard navigation
 │   ├── WindowManager.swift    # Window enumeration, NSWorkspace observers
+│   ├── SpaceWindows.swift     # Inactive Spaces and targeted window activation
 │   ├── WindowInfo.swift       # Window data model
 │   ├── FuzzyMatcher.swift     # Fuzzy search algorithm with scoring
 │   ├── HotkeyRecorder.swift   # Hotkey capture component

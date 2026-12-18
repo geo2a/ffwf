@@ -16,9 +16,11 @@ struct WindowInfo: Identifiable, Hashable {
     let title: String
     let ownerName: String
     let processID: pid_t
+    /// WindowServer ID, or zero for targets without a native window.
     let windowNumber: Int
     let accessibilityWindowID: CFHashCode?
     let kind: WindowKind
+    let otherDesktop: String?
     let subtitle: String?
     let detailText: String
     let icon: NSImage? // Cache the icon
@@ -37,6 +39,7 @@ struct WindowInfo: Identifiable, Hashable {
         windowNumber: Int,
         accessibilityWindowID: CFHashCode? = nil,
         kind: WindowKind = .window,
+        otherDesktop: String? = nil,
         subtitle: String? = nil,
         detailText: String = "",
         icon: NSImage?
@@ -48,12 +51,15 @@ struct WindowInfo: Identifiable, Hashable {
         self.windowNumber = windowNumber
         self.accessibilityWindowID = accessibilityWindowID
         self.kind = kind
-        self.subtitle = subtitle
+        self.otherDesktop = otherDesktop
+        self.subtitle = subtitle ?? otherDesktop.map {
+            title.isEmpty ? "\($0) · Window \(windowNumber)" : $0
+        }
         self.detailText = detailText
         self.icon = icon
         self.titleLower = title.lowercased()
         self.ownerNameLower = ownerName.lowercased()
-        self.subtitleLower = subtitle?.lowercased() ?? ""
+        self.subtitleLower = self.subtitle?.lowercased() ?? ""
         self.detailTextLower = detailText.lowercased()
     }
 
@@ -66,6 +72,7 @@ struct WindowInfo: Identifiable, Hashable {
         hasher.combine(windowNumber)
         hasher.combine(accessibilityWindowID)
         hasher.combine(kind)
+        hasher.combine(otherDesktop)
         hasher.combine(subtitle)
         hasher.combine(detailText)
     }
@@ -78,13 +85,17 @@ struct WindowInfo: Identifiable, Hashable {
         lhs.windowNumber == rhs.windowNumber &&
         lhs.accessibilityWindowID == rhs.accessibilityWindowID &&
         lhs.kind == rhs.kind &&
+        lhs.otherDesktop == rhs.otherDesktop &&
         lhs.subtitle == rhs.subtitle &&
         lhs.detailText == rhs.detailText
     }
 
     /// Stable identity across refreshes (ids are reassigned every refresh), used for recency tracking.
     var recencyKey: String {
-        guard let accessibilityWindowID else { return legacyRecencyKey }
+        guard let accessibilityWindowID else {
+            if windowNumber != 0 { return "\(legacyRecencyKey)|\(processID)|cg\(windowNumber)" }
+            return legacyRecencyKey
+        }
         return "\(legacyRecencyKey)|\(processID)|\(accessibilityWindowID)"
     }
 
@@ -218,6 +229,9 @@ struct ScoredWindow: Identifiable {
     // Enumeration numbers change with the order in which applications reply.
     // Keep the same row when a window's title or a tab's parent title changes.
     var targetKey: String {
+        if window.windowNumber != 0 {
+            return "cg|\(window.processID)|\(window.windowNumber)|\(window.tabIndex ?? 0)"
+        }
         if let windowID = window.accessibilityWindowID {
             return "ax|\(window.processID)|\(windowID)|\(window.tabIndex ?? 0)"
         }

@@ -63,6 +63,14 @@ class WindowManager: ObservableObject {
             self?.refreshWindows()
         }
 
+        center.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refreshWindows()
+        }
+
         // Refresh when search settings change
         NotificationCenter.default.addObserver(
             forName: .searchSettingsChanged,
@@ -85,6 +93,8 @@ class WindowManager: ObservableObject {
 
         print("🔄 WindowManager: Starting window refresh...")
 
+        // Reuse titles only while the same PID and window number remain in the list.
+        let previous = windows.filter { $0.kind == .window && $0.windowNumber != 0 }
         // Run window enumeration on background thread for speed
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
@@ -97,6 +107,8 @@ class WindowManager: ObservableObject {
                     (app.activationPolicy == .regular || app.activationPolicy == .accessory)
             }
 
+            let inactive = AXIsProcessTrusted() ? SpaceWindows.inactiveWindows() : [:]
+            let byNumber = Dictionary(previous.map { ($0.windowNumber, $0) }, uniquingKeysWith: { first, _ in first })
             let includeTerminal = SearchSettings.shared.includeTerminalTabs
             let includeChrome = SearchSettings.shared.includeChromeTabs
             let includeSlack = SearchSettings.shared.includeSlack
@@ -125,19 +137,17 @@ class WindowManager: ObservableObject {
 
                     // Use AX API to get windows for this app
                     let axApp = AXUIElementCreateApplication(pid)
-                    var windowsRef: CFTypeRef?
+                    let axWindows = self.copyAttribute(axApp, attribute: kAXWindowsAttribute) as? [AXUIElement] ?? []
+                    let otherWindows = app.activationPolicy == .regular ? inactive[pid] ?? [] : []
+                    guard !axWindows.isEmpty || !otherWindows.isEmpty else { return }
 
-                    guard AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &windowsRef) == .success,
-                          let axWindows = windowsRef as? [AXUIElement] else {
-                        return
-                    }
-
-                    // Get app icon once per app (not per window)
                     let appIcon = app.icon
-
                     var appWindows: [WindowInfo] = []
-
+                    var represented = Set<CGWindowID>()
                     for axWindow in axWindows {
+                        // Count integrated windows too, even when tabs replace their rows.
+                        let number = SpaceWindows.number(of: axWindow)
+                        represented.insert(number)
                         // Get window title
                         var titleRef: CFTypeRef?
                         let title: String
@@ -165,12 +175,18 @@ class WindowManager: ObservableObject {
                             title: title,
                             ownerName: appName,
                             processID: pid,
-                            windowNumber: 0,
+                            windowNumber: Int(number),
                             accessibilityWindowID: CFHash(axWindow),
+                            otherDesktop: otherWindows.first { $0.number == number }?.desktop,
                             icon: appIcon
                         )
 
                         appWindows.append(windowInfo)
+                    }
+
+                    for candidate in otherWindows where !represented.contains(candidate.number) {
+                        appWindows.append(candidate.result(appName: appName, icon: appIcon,
+                                                           previous: byNumber[Int(candidate.number)]))
                     }
 
                     // Thread-safe append
@@ -236,9 +252,10 @@ class WindowManager: ObservableObject {
                     title: window.title,
                     ownerName: window.ownerName,
                     processID: window.processID,
-                    windowNumber: index,
+                    windowNumber: window.windowNumber,
                     accessibilityWindowID: window.accessibilityWindowID,
                     kind: window.kind,
+                    otherDesktop: window.otherDesktop,
                     subtitle: window.subtitle,
                     detailText: window.detailText,
                     icon: window.icon
@@ -309,36 +326,39 @@ class WindowManager: ObservableObject {
             break
         }
 
-        // Get the application by PID
-        let app = NSRunningApplication(processIdentifier: window.processID)
-        app?.activate()
-
-        // Use AX API to focus the specific window
+        guard let app = NSRunningApplication(processIdentifier: window.processID) else { return }
         let axApp = AXUIElementCreateApplication(window.processID)
-        var windowsRef: CFTypeRef?
-
-        if AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &windowsRef) == .success,
-           let windows = windowsRef as? [AXUIElement] {
-
-            // Try to find and focus the specific window
-            for axWindow in windows {
-                var titleRef: CFTypeRef?
-                if AXUIElementCopyAttributeValue(axWindow, kAXTitleAttribute as CFString, &titleRef) == .success,
-                   let title = titleRef as? String,
-                   title == window.title {
-                    AXUIElementSetAttributeValue(axWindow, kAXMinimizedAttribute as CFString, false as CFTypeRef)
-                    AXUIElementSetAttributeValue(axWindow, kAXMainAttribute as CFString, true as CFTypeRef)
-                    AXUIElementPerformAction(axWindow, kAXRaiseAction as CFString)
-                    return
-                }
+        func target() -> AXUIElement? {
+            let candidates = copyAttribute(axApp, attribute: kAXWindowsAttribute) as? [AXUIElement] ?? []
+            if window.windowNumber != 0 {
+                return candidates.first { Int(SpaceWindows.number(of: $0)) == window.windowNumber }
             }
-
-            // If we didn't find exact match, just raise the first window
-            if let firstWindow = windows.first {
-                AXUIElementSetAttributeValue(firstWindow, kAXMinimizedAttribute as CFString, false as CFTypeRef)
-                AXUIElementSetAttributeValue(firstWindow, kAXMainAttribute as CFString, true as CFTypeRef)
-                AXUIElementPerformAction(firstWindow, kAXRaiseAction as CFString)
+            if let identity = window.accessibilityWindowID {
+                return candidates.first { CFHash($0) == identity }
             }
+            return candidates.first { stringAttribute($0, attribute: kAXTitleAttribute) == window.title }
+        }
+        func raise(_ element: AXUIElement) {
+            AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+            AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
+            AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+        }
+
+        if window.otherDesktop == nil, let element = target() {
+            app.activate()
+            raise(element)
+            return
+        }
+
+        // A window in another Space may only become accessible after switching.
+        // Never raise an arbitrary sibling when the target is missing.
+        guard window.windowNumber != 0 else { return }
+        SpaceWindows.bringForward(pid: window.processID, number: CGWindowID(window.windowNumber)) {
+            app.activate()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            guard app.isActive, let element = target() else { return }
+            raise(element)
         }
     }
 
