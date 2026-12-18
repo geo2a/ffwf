@@ -166,6 +166,7 @@ class WindowManager: ObservableObject {
                             ownerName: appName,
                             processID: pid,
                             windowNumber: 0,
+                            accessibilityWindowID: CFHash(axWindow),
                             icon: appIcon
                         )
 
@@ -236,6 +237,7 @@ class WindowManager: ObservableObject {
                     ownerName: window.ownerName,
                     processID: window.processID,
                     windowNumber: index,
+                    accessibilityWindowID: window.accessibilityWindowID,
                     kind: window.kind,
                     subtitle: window.subtitle,
                     detailText: window.detailText,
@@ -395,6 +397,7 @@ class WindowManager: ObservableObject {
                         ownerName: "Terminal",
                         processID: terminalPID,
                         windowNumber: 0,
+                        accessibilityWindowID: CFHash(axWindow),
                         kind: .terminalTab(windowTitle: windowTitle, tabTitle: tabTitle, tabIndex: index + 1),
                         subtitle: subtitle,
                         detailText: detailText,
@@ -462,6 +465,7 @@ class WindowManager: ObservableObject {
                         ownerName: "Google Chrome",
                         processID: chromePID,
                         windowNumber: 0,
+                        accessibilityWindowID: CFHash(axWindow),
                         kind: .chromeTab(windowTitle: windowTitle, tabTitle: tabTitle, tabIndex: index + 1),
                         subtitle: subtitle,
                         detailText: detailText,

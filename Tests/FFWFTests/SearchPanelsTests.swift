@@ -11,6 +11,62 @@ final class SearchPanelsTests: XCTestCase {
     }
 
     @MainActor
+    func testArrowNavigationScrollsOnlyWhenLeavingVisibleRows() async throws {
+        _ = NSApplication.shared
+        let manager = WindowManager.shared
+        let previous = manager.windows
+        let session = SearchSession(refreshWindows: {})
+        defer {
+            session.end()
+            manager.windows = previous
+        }
+        manager.windows = (0..<40).map {
+            let title = String(format: "Row %02d", $0) + String(repeating: " long title", count: $0 % 3 * 10)
+            return WindowInfo(id: $0, title: title, ownerName: "Test",
+                       processID: 42, windowNumber: 0, accessibilityWindowID: UInt($0), icon: nil)
+        }
+        session.begin()
+        let content = ContentView(hideWindow: {}, session: session, displayID: 1)
+        let host = NSHostingController(rootView: content)
+        let panel = KeyableWindow(contentViewController: host)
+        panel.setContentSize(NSSize(width: 600, height: 400))
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        func table(in view: NSView) -> NSTableView? {
+            if let table = view as? NSTableView { return table }
+            for child in view.subviews {
+                if let found = table(in: child) { return found }
+            }
+            return nil
+        }
+        func layout() async throws {
+            host.view.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(40))
+            host.view.layoutSubtreeIfNeeded()
+        }
+        try await layout()
+        let list = try XCTUnwrap(table(in: host.view))
+        XCTAssertEqual(list.numberOfRows, 40)
+        let start = list.visibleRect.minY
+        for _ in 0..<2 {
+            session.moveSelection(by: 1)
+            try await layout()
+            XCTAssertEqual(list.visibleRect.minY, start, accuracy: 1)
+        }
+        for _ in 0..<12 { session.moveSelection(by: 1) }
+        try await layout()
+        let scrolled = list.visibleRect.minY
+        XCTAssertGreaterThan(scrolled, start)
+        XCTAssertTrue(list.visibleRect.contains(list.rect(ofRow: session.selectedIndex)))
+        session.moveSelection(by: -1)
+        try await layout()
+        XCTAssertEqual(list.visibleRect.minY, scrolled, accuracy: 1)
+        for _ in 0..<13 { session.moveSelection(by: -1) }
+        try await layout()
+        XCTAssertEqual(list.visibleRect.minY, start, accuracy: 1)
+    }
+
+    @MainActor
     func testCentersOneHiddenPanelInEachDisplaysUsableFrame() async throws {
         let delegate = makeDelegate()
         defer { delegate.synchronizeSearchWindows(for: []) }

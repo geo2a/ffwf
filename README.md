@@ -103,7 +103,7 @@ Grant these permissions when prompted, then restart the app.
 
 1. **Launch** - FFWF appears as a magnifying glass icon in your menu bar
 2. **Activate** - Click the icon or press your configured hotkey (default: Option+Shift+Space)
-3. **Search** - Type to fuzzy filter windows, tabs, Slack targets, and Messages chats
+3. **Search** - Browse every window, or type to filter the list
 4. **Navigate** - Use ↑/↓ arrow keys to select
 5. **Switch** - Press Enter to activate the selected window
 6. **Bring All Matching to Front** - Press **⌥ + Enter** (Option+Enter) or **⌘ + Enter** (Command+Enter), or click the **Bring All to Front** button to bring all matching windows and targets to the foreground at once
@@ -204,7 +204,7 @@ make run
 - Real-time fuzzy filtering on every keystroke
 - `ScrollViewReader` for smooth auto-scrolling to selection
 - `@FocusState` ensures search field stays focused
-- Progressive loading: shows first 10 results, "Show more" button for remainder
+- Shows every discovered window immediately and keeps the selection stable during refreshes
 - VoiceOver announcements for accessibility
 
 **HotkeyRecorder**

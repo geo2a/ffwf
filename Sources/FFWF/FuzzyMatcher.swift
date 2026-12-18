@@ -20,8 +20,7 @@ extension Array {
 
 struct FuzzyMatcher {
 
-    /// Filter and sort windows by fuzzy match score. Equal scores are broken by
-    /// most recent activation, then by enumeration order so results are deterministic.
+    /// Rank fuzzy matches by score, then recent activation and a stable key.
     static func filterWindows(
         _ windows: [WindowInfo],
         query: String,
@@ -53,11 +52,25 @@ struct FuzzyMatcher {
         let keyed = items.map { item in
             (item: item, lastUsed: recency[item.window.recencyKey] ?? 0)
         }
-        return keyed.sorted { lhs, rhs in
+        let sorted = keyed.sorted { lhs, rhs in
             if lhs.item.score != rhs.item.score { return lhs.item.score > rhs.item.score }
             if lhs.lastUsed != rhs.lastUsed { return lhs.lastUsed > rhs.lastUsed }
+            if lhs.item.window.recencyKey != rhs.item.window.recencyKey {
+                return lhs.item.window.recencyKey < rhs.item.window.recencyKey
+            }
+            if lhs.item.window.tabIndex != rhs.item.window.tabIndex {
+                return (lhs.item.window.tabIndex ?? 0) < (rhs.item.window.tabIndex ?? 0)
+            }
             return lhs.item.window.id < rhs.item.window.id
-        }.map(\.item)
+        }
+        var occurrences: [String: Int] = [:]
+        return sorted.map { entry in
+            var result = entry.item
+            let key = result.targetKey
+            result.occurrence = occurrences[key, default: 0]
+            occurrences[key] = result.occurrence + 1
+            return result
+        }
     }
 
     /// Fast matching using pre-lowercased text

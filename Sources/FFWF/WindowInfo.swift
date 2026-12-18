@@ -17,6 +17,7 @@ struct WindowInfo: Identifiable, Hashable {
     let ownerName: String
     let processID: pid_t
     let windowNumber: Int
+    let accessibilityWindowID: CFHashCode?
     let kind: WindowKind
     let subtitle: String?
     let detailText: String
@@ -34,6 +35,7 @@ struct WindowInfo: Identifiable, Hashable {
         ownerName: String,
         processID: pid_t,
         windowNumber: Int,
+        accessibilityWindowID: CFHashCode? = nil,
         kind: WindowKind = .window,
         subtitle: String? = nil,
         detailText: String = "",
@@ -44,6 +46,7 @@ struct WindowInfo: Identifiable, Hashable {
         self.ownerName = ownerName
         self.processID = processID
         self.windowNumber = windowNumber
+        self.accessibilityWindowID = accessibilityWindowID
         self.kind = kind
         self.subtitle = subtitle
         self.detailText = detailText
@@ -61,6 +64,7 @@ struct WindowInfo: Identifiable, Hashable {
         hasher.combine(ownerName)
         hasher.combine(processID)
         hasher.combine(windowNumber)
+        hasher.combine(accessibilityWindowID)
         hasher.combine(kind)
         hasher.combine(subtitle)
         hasher.combine(detailText)
@@ -72,6 +76,7 @@ struct WindowInfo: Identifiable, Hashable {
         lhs.ownerName == rhs.ownerName &&
         lhs.processID == rhs.processID &&
         lhs.windowNumber == rhs.windowNumber &&
+        lhs.accessibilityWindowID == rhs.accessibilityWindowID &&
         lhs.kind == rhs.kind &&
         lhs.subtitle == rhs.subtitle &&
         lhs.detailText == rhs.detailText
@@ -186,5 +191,16 @@ struct ScoredWindow: Identifiable {
     let window: WindowInfo
     let score: Int
 
-    var id: Int { window.id }
+    // Enumeration numbers change with the order in which applications reply.
+    // Keep the same row when a window's title or a tab's parent title changes.
+    var targetKey: String {
+        if let windowID = window.accessibilityWindowID {
+            return "ax|\(window.processID)|\(windowID)|\(window.tabIndex ?? 0)"
+        }
+        return "target|\(window.recencyKey)"
+    }
+
+    // Integrations can report more than one entry with the same name.
+    var occurrence = 0
+    var id: String { "\(targetKey)|\(occurrence)" }
 }
