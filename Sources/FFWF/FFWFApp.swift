@@ -24,6 +24,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var statusItem: NSStatusItem?
     var searchWindows: [CGDirectDisplayID: NSWindow] = [:]
     let searchSession = SearchSession()
+    private let windowUsageTracker = WindowUsageTracker()
     private(set) var isSearchVisible = false
     var settingsWindow: NSWindow?
     var aboutWindow: NSWindow?
@@ -80,6 +81,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Check for required permissions
         checkAccessibilityPermission()
 
+        windowUsageTracker.start()
         // Start loading windows immediately at startup
         WindowManager.shared.refreshWindows()
     }
@@ -218,6 +220,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func showSearchWindows() {
         guard !isSearchVisible else { return }
+        windowUsageTracker.captureCurrentFocus()
         let preferredID = SearchDisplay.preferredID
         synchronizeSearchWindows(for: SearchDisplay.connected)
         guard !searchWindows.isEmpty else { return }
@@ -376,6 +379,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        windowUsageTracker.stop()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

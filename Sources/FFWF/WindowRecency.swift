@@ -1,49 +1,54 @@
 import Foundation
 
-/// Tracks when each window/tab/chat was last activated through FFWF so that
-/// equal-score search results can be ordered most-recently-used first.
+/// Tracks normal window focus and targets selected through FFWF.
 final class WindowRecency: ObservableObject {
     static let shared = WindowRecency()
 
     private let maxEntries = 500
     private let userDefaultsKey = "windowRecency"
     private let lock = NSLock()
-
-    /// Source of truth, guarded by `lock`.
+    private let defaults: UserDefaults
+    private let clock: () -> TimeInterval
     private var store: [String: TimeInterval] = [:]
 
-    /// Main-thread snapshot of `store` for SwiftUI. Stable key -> last activation time (seconds since 1970).
     @Published private(set) var lastActivation: [String: TimeInterval] = [:]
 
-    init() {
-        load()
+    init(defaults: UserDefaults = .standard, clock: @escaping () -> TimeInterval = { Date().timeIntervalSince1970 }) {
+        self.defaults = defaults
+        self.clock = clock
+        if let saved = defaults.dictionary(forKey: userDefaultsKey) as? [String: TimeInterval] {
+            store = saved
+            lastActivation = saved
+        }
     }
 
-    /// Record that a window was just activated. Safe to call from any thread.
     func recordActivation(_ window: WindowInfo) {
-        let key = window.recencyKey
-        let now = Date().timeIntervalSince1970
+        record(key: window.recencyKey)
+    }
 
+    func recordFocus(ownerName: String, title: String, processID: pid_t? = nil, windowID: CFHashCode? = nil) {
+        guard !title.isEmpty || windowID != nil else { return }
+        record(key: WindowInfo.focusKey(ownerName: ownerName, title: title, processID: processID, windowID: windowID))
+    }
+
+    private func record(key: String) {
         lock.lock()
-        store[key] = now
+        store[key] = clock()
         if store.count > maxEntries {
-            // Drop the oldest entries beyond the cap
             let survivors = store.sorted { $0.value > $1.value }.prefix(maxEntries)
             store = Dictionary(uniqueKeysWithValues: survivors.map { ($0.key, $0.value) })
         }
         let snapshot = store
         lock.unlock()
 
-        DispatchQueue.main.async {
+        let publish = {
             self.lastActivation = snapshot
-            UserDefaults.standard.set(snapshot, forKey: self.userDefaultsKey)
+            self.defaults.set(snapshot, forKey: self.userDefaultsKey)
         }
-    }
-
-    private func load() {
-        if let saved = UserDefaults.standard.dictionary(forKey: userDefaultsKey) as? [String: TimeInterval] {
-            store = saved
-            lastActivation = saved
+        if Thread.isMainThread {
+            publish()
+        } else {
+            DispatchQueue.main.async(execute: publish)
         }
     }
 }

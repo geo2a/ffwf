@@ -20,7 +20,7 @@ extension Array {
 
 struct FuzzyMatcher {
 
-    /// Rank fuzzy matches by score, then recent activation and a stable key.
+    /// Typing filters the window list while preserving its most-recently-used order.
     static func filterWindows(
         _ windows: [WindowInfo],
         query: String,
@@ -50,10 +50,11 @@ struct FuzzyMatcher {
     private static func sortByRecency(_ items: [ScoredWindow], recency: [String: TimeInterval]) -> [ScoredWindow] {
         // Look up each item's recency once rather than inside the comparator.
         let keyed = items.map { item in
-            (item: item, lastUsed: recency[item.window.recencyKey] ?? 0)
+            let focusTime = item.window.focusRecencyKey.flatMap { recency[$0] } ?? 0
+            let targetTime = max(recency[item.window.recencyKey] ?? 0, recency[item.window.legacyRecencyKey] ?? 0)
+            return (item: item, lastUsed: max(targetTime, focusTime))
         }
         let sorted = keyed.sorted { lhs, rhs in
-            if lhs.item.score != rhs.item.score { return lhs.item.score > rhs.item.score }
             if lhs.lastUsed != rhs.lastUsed { return lhs.lastUsed > rhs.lastUsed }
             if lhs.item.window.recencyKey != rhs.item.window.recencyKey {
                 return lhs.item.window.recencyKey < rhs.item.window.recencyKey

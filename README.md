@@ -18,7 +18,7 @@ A blazing-fast macOS menu bar app for switching windows with fuzzy search. Built
 - **Configurable Global Hotkey** - Default: Option+Shift+Space (customizable in Settings)
 - **Lightning-Fast Fuzzy Matching** - Search windows, tabs, chats, and app targets instantly
 - **Multi-Term Search** - Space-separated terms for precise filtering
-- **Smart Prioritization** - Exact and prefix matches ranked higher
+- **Recent-use Order** - All windows appear when FFWF opens, newest use first; typing filters that list
 - **Event-Driven Updates** - Window list updates automatically when apps launch/quit
 - **Keyboard Navigation** - Arrow keys + Enter for quick switching
 - **All Displays** - A synchronized search panel centered on every connected display
@@ -103,7 +103,7 @@ Grant these permissions when prompted, then restart the app.
 
 1. **Launch** - FFWF appears as a magnifying glass icon in your menu bar
 2. **Activate** - Click the icon or press your configured hotkey (default: Option+Shift+Space)
-3. **Search** - Browse every window, or type to filter the list
+3. **Search** - Browse every window in recent-use order, or type to filter the list
 4. **Navigate** - Use ↑/↓ arrow keys to select
 5. **Switch** - Press Enter to activate the selected window
 6. **Bring All Matching to Front** - Press **⌥ + Enter** (Option+Enter) or **⌘ + Enter** (Command+Enter), or click the **Bring All to Front** button to bring all matching windows and targets to the foreground at once
@@ -134,9 +134,19 @@ clearing the current search.
 
 - **Fuzzy matching**: Type any characters in order (e.g., "chme" matches "Chrome")
 - **Multi-term search**: Use spaces to search multiple terms (e.g., "safari readme" matches "README.md - Safari")
-- **Prefix boost**: Terms matching the start of words rank higher
-- **Exact match**: Exact matches appear first
+- **Recent-use order**: Typing narrows the list without changing the order of matching windows
 - **Targeted app search**: Queries like `slack dm`, `tab scratch`, or `messages jay` narrow to app-specific results
+
+### Window order
+
+The initial list contains every discovered window and app-specific target.
+Typing filters that list while preserving recent-use order. Arrow keys navigate
+the window list even when the search field is empty.
+
+FFWF tracks application activation, window focus changes, and focused-window
+title changes through macOS Accessibility events. Tracking starts when FFWF
+runs. Windows with no recorded use follow tracked windows in a stable order.
+Slack and Messages targets also record use when selected through FFWF.
 
 ### Supported Targets
 
@@ -204,7 +214,7 @@ make run
 - Real-time fuzzy filtering on every keystroke
 - `ScrollViewReader` for smooth auto-scrolling to selection
 - `@FocusState` ensures search field stays focused
-- Shows every discovered window immediately and keeps the selection stable during refreshes
+- Shows every discovered window immediately and keeps matching results in recent-use order
 - VoiceOver announcements for accessibility
 
 **HotkeyRecorder**

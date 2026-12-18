@@ -84,6 +84,11 @@ struct WindowInfo: Identifiable, Hashable {
 
     /// Stable identity across refreshes (ids are reassigned every refresh), used for recency tracking.
     var recencyKey: String {
+        guard let accessibilityWindowID else { return legacyRecencyKey }
+        return "\(legacyRecencyKey)|\(processID)|\(accessibilityWindowID)"
+    }
+
+    var legacyRecencyKey: String {
         let kindPart: String
         switch kind {
         case .window:
@@ -102,6 +107,25 @@ struct WindowInfo: Identifiable, Hashable {
             kindPart = "messagesChat|\(chatID)"
         }
         return "\(ownerName)|\(kindPart)|\(title)"
+    }
+
+    /// Match normal macOS focus events to the corresponding window or active tab.
+    var focusRecencyKey: String? {
+        switch kind {
+        case .window:
+            return Self.focusKey(ownerName: ownerName, title: title, processID: processID, windowID: accessibilityWindowID)
+        case let .terminalTab(_, tabTitle, _), let .chromeTab(_, tabTitle, _):
+            return Self.focusKey(ownerName: ownerName, title: tabTitle, processID: processID, windowID: accessibilityWindowID)
+        case .slackWorkspace, .slackChannel, .slackDM, .messagesChat:
+            return nil
+        }
+    }
+
+    static func focusKey(ownerName: String, title: String, processID: pid_t? = nil, windowID: CFHashCode? = nil) -> String {
+        let suffix = " - " + ownerName
+        let normalized = title.hasSuffix(suffix) ? String(title.dropLast(suffix.count)) : title
+        let identity = windowID.map { "|\(processID ?? 0)|\($0)" } ?? ""
+        return "focus|\(ownerName)|\(normalized)\(identity)"
     }
 
     var displayName: String {

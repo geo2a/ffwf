@@ -18,6 +18,20 @@ final class RecentWindowsTests: XCTestCase {
         XCTAssertEqual(result.map { $0.window.id }, Array((0..<40).reversed()))
     }
 
+    func testTypingNarrowsListWithoutChangingRecentUseOrder() {
+        let older = window(1, title: "mail")
+        let newer = window(2, title: "Company mail archive")
+        let unrelated = window(3, title: "Calendar")
+        let recency = [older.recencyKey: 10.0, newer.recencyKey: 20.0, unrelated.recencyKey: 30.0]
+        let windows = [older, newer, unrelated]
+        let initial = FuzzyMatcher.filterWindows(windows, query: "", recency: recency)
+
+        let narrowed = FuzzyMatcher.filterWindows(windows, query: "mail", recency: recency)
+
+        XCTAssertEqual(narrowed.map { $0.window.id }, [2, 1])
+        XCTAssertEqual(narrowed.map { $0.window.id }, initial.filter { $0.window.id != 3 }.map { $0.window.id })
+    }
+
     func testUntrackedWindowsHaveStableOrderAfterRefreshReassignsIDs() {
         let alpha = window(9, title: "Alpha")
         let beta = window(1, title: "Beta")
@@ -73,7 +87,7 @@ final class RecentWindowsTests: XCTestCase {
         manager.windows = Array(manager.windows.dropLast())
         XCTAssertEqual(session.selectedIndex, 0)
         XCTAssertEqual(session.results[session.selectedIndex].id, selected)
-        session.searchQuery = "Google Chrome"
+        session.searchQuery = "chrome"
         XCTAssertEqual(session.results.map { $0.window.title }, ["Aardvark", "Charlie", "Zulu"])
         session.moveSelection(by: 1)
         session.moveSelection(by: 1)
@@ -101,5 +115,66 @@ final class RecentWindowsTests: XCTestCase {
         XCTAssertEqual(view.filteredItems.count, 35)
         session.searchQuery = "no matching title"
         XCTAssertTrue(view.filteredItems.isEmpty)
+    }
+
+    @MainActor
+    func testNormalWindowFocusUpdatesOrderAndPersistsIt() async throws {
+        let suite = "FFWFTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var now = 10.0
+        let recency = WindowRecency(defaults: defaults, clock: { now })
+        let first = window(1, title: "First", accessibilityID: 100)
+        let second = window(2, title: "Second", accessibilityID: 200)
+        recency.recordFocus(ownerName: "Google Chrome", title: "First", processID: 42, windowID: 100)
+        now = 20
+        recency.recordFocus(ownerName: "Google Chrome", title: "Second", processID: 42, windowID: 200)
+
+        let result = FuzzyMatcher.filterWindows([first, second], query: "", recency: recency.lastActivation)
+        let restored = WindowRecency(defaults: defaults)
+
+        XCTAssertEqual(result.map { $0.window.id }, [2, 1])
+        XCTAssertEqual(restored.lastActivation, recency.lastActivation)
+    }
+
+    @MainActor
+    func testUntitledWindowStillRecordsItsUse() async throws {
+        let suite = "FFWFTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let recency = WindowRecency(defaults: defaults, clock: { 20 })
+        let untitled = window(1, title: "", accessibilityID: 100)
+        let named = window(2, title: "Named", accessibilityID: 200)
+
+        recency.recordFocus(ownerName: "Google Chrome", title: "", processID: 42, windowID: 100)
+        let result = FuzzyMatcher.filterWindows([named, untitled], query: "", recency: recency.lastActivation)
+
+        XCTAssertEqual(result.map { $0.window.id }, [1, 2])
+        XCTAssertEqual(recency.lastActivation[try XCTUnwrap(untitled.focusRecencyKey)], 20)
+    }
+
+    func testSameTitlesInDifferentWindowsDoNotShareFocusTime() {
+        let first = window(1, title: "Same title", accessibilityID: 100)
+        let second = window(2, title: "Same title", accessibilityID: 200)
+        let key = WindowInfo.focusKey(ownerName: "Google Chrome", title: "Same title", processID: 42, windowID: 200)
+
+        let result = FuzzyMatcher.filterWindows([first, second], query: "", recency: [key: 20])
+
+        XCTAssertEqual(result.map { $0.window.id }, [2, 1])
+        XCTAssertNotEqual(first.recencyKey, second.recencyKey)
+    }
+
+    func testChromeFocusPromotesActiveTabWithoutPromotingSiblingTabs() {
+        let active = window(1, title: "Inbox", accessibilityID: 100,
+                            kind: .chromeTab(windowTitle: "Inbox - Google Chrome", tabTitle: "Inbox", tabIndex: 1))
+        let sibling = window(2, title: "Calendar", accessibilityID: 100,
+                             kind: .chromeTab(windowTitle: "Inbox - Google Chrome", tabTitle: "Calendar", tabIndex: 2))
+        let key = WindowInfo.focusKey(ownerName: "Google Chrome", title: "Inbox - Google Chrome", processID: 42, windowID: 100)
+
+        let result = FuzzyMatcher.filterWindows([sibling, active], query: "", recency: [key: 20])
+
+        XCTAssertEqual(result.map { $0.window.id }, [1, 2])
+        XCTAssertEqual(active.focusRecencyKey, key)
+        XCTAssertNotEqual(sibling.focusRecencyKey, key)
     }
 }
